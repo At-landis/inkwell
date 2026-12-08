@@ -186,6 +186,7 @@ body:before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area-
 .wrap.reader .chap{border-left:0;border-right:0;border-radius:0;padding-left:12px;padding-right:12px}
 }
 #dhandle{width:56px;height:26px;bottom:calc(env(safe-area-inset-bottom) + 6px);border:1px solid var(--border);border-radius:13px;background:color-mix(in srgb,var(--segOn) 85%,transparent);opacity:.85}
+.syncbtn.err{color:var(--danger);border-color:var(--danger)}
 </style>
 </head>
 <body data-theme="dark">
@@ -223,7 +224,8 @@ const I={
  copy:P+'<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
  home:P+'<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
  scissors:P+'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>',
- open:P+'<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/><path d="M15 9h4M15 13h4"/></svg>'
+ open:P+'<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/><path d="M15 9h4M15 13h4"/></svg>',
+ sync:P+'<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/></svg>'
 };
 
 /* ---------- helpers ---------- */
@@ -429,8 +431,8 @@ function folderPicker(n){
  const opts=[...BUILTIN,...S.folders].map(f=>`<button class="fopt ${n.folder===f.id?'on':''}" data-f="${f.id}">${folderIcon(f.id)} ${esc(f.name)}</button>`).join('');
  const m=modal(`<h2>Move “${esc(n.title)}”</h2>${opts}<button class="fopt ${n.folder==='trash'?'on':''}" data-f="trash">${I.trash} Trash</button><button class="fopt" data-f="__new">${I.plusbox} New folder…</button>`);
  $$('[data-f]',m).forEach(b=>b.onclick=async()=>{let f=b.dataset.f;m.remove();
-  if(f==='__new'){const name=await promptDlg('New folder name');if(!name)return;f='f_'+uid();S.folders.push({id:f,name});saveFolders()}
-  n.folder=f;await saveNovel(n);toast('Moved to '+folderName(f));rerender()})}
+  if(f==='__new'){const name=await promptDlg('New folder name');if(!name)return;f='f_'+uid();S.folders.push({id:f,name,updatedAt:Date.now()});saveFolders()}
+  n.folder=f;touch(n);await saveNovel(n);toast('Moved to '+folderName(f));rerender()})}
 
 /* ---------- add / import ---------- */
 function openAdd(targetId){
@@ -496,12 +498,12 @@ function showPreview(m,items,errs,dest){
  $('[data-x=ok]',box).onclick=async()=>{
   const btn=$('[data-x=ok]',box);btn.disabled=true;btn.innerHTML='<span class="spin"></span> Saving…';
   try{
-   if(append){const list=await DB.getChapters(tgt.id);for(const it of items)list.push(...it.chapters);await DB.putChapters(tgt.id,list);tgt.chapterCount=list.length;await saveNovel(tgt);
+   if(append){const list=await DB.getChapters(tgt.id);for(const it of items)list.push(...it.chapters);await DB.putChapters(tgt.id,list);tgt.chapterCount=list.length;bookTouch(tgt);await saveNovel(tgt);
     if(S.cur&&S.cur.id===tgt.id)S.chapters=list;m.remove();toast(`Added ${items.reduce((a,it)=>a+it.chapters.length,0)} chapters`);openNovel(tgt.id)}
    else{let last=null;
-    for(let i=0;i<items.length;i++){const it=items[i];const n={id:uid(),title:($(`[data-pt="${i}"]`,box)?.value||it.title).trim()||'Untitled',author:($(`[data-pa="${i}"]`,box)?.value||'').trim(),cover:it.cover,source:it.source,folder:['reading','later','completed'].includes(S.folder)||S.folder.startsWith('f_')?S.folder:'reading',addedAt:Date.now()+i,lastReadAt:0,chapterCount:it.chapters.length,progress:{ch:0,frac:0}};
+    for(let i=0;i<items.length;i++){const it=items[i];const n={id:uid(),title:($(`[data-pt="${i}"]`,box)?.value||it.title).trim()||'Untitled',author:($(`[data-pa="${i}"]`,box)?.value||'').trim(),cover:it.cover,source:it.source,folder:['reading','later','completed'].includes(S.folder)||S.folder.startsWith('f_')?S.folder:'reading',addedAt:Date.now()+i,updatedAt:Date.now()+i,bookRev:Date.now()+i,lastReadAt:0,chapterCount:it.chapters.length,progress:{ch:0,frac:0}};
      await DB.putChapters(n.id,it.chapters);await DB.putNovel(n);S.novels.push(n);last=n}
-    m.remove();toast(items.length>1?`Added ${items.length} novels`:'Added to library');if(items.length===1)openNovel(last.id);else rerender()}
+    scheduleSync(2000);m.remove();toast(items.length>1?`Added ${items.length} novels`:'Added to library');if(items.length===1)openNovel(last.id);else rerender()}
   }catch(e){btn.disabled=false;btn.textContent='Try again';toast('Save failed: '+e.message,5000)}
  };
 }
@@ -520,10 +522,126 @@ async function backupLib(){
 async function restoreLib(file){
  try{const d=JSON.parse(await file.text());if(d.app!=='inkwell'||!Array.isArray(d.novels))throw new Error('Not an Inkwell backup file.');
   if(!await confirmDlg(`Import ${d.novels.length} novel${d.novels.length===1?'':'s'}? Any with the same ID already here are replaced.`,'Import'))return;
-  for(const raw of d.novels){const{chapters,...n}=raw;await DB.putChapters(n.id,chapters||[]);await DB.putNovel(n);const i=S.novels.findIndex(x=>x.id===n.id);if(i>=0)S.novels[i]=n;else S.novels.push(n)}
+  for(const raw of d.novels){const{chapters,...n}=raw;if(!n.bookRev)n.bookRev=Date.now();if(!n.updatedAt)n.updatedAt=Date.now();await DB.putChapters(n.id,chapters||[]);await DB.putNovel(n);const i=S.novels.findIndex(x=>x.id===n.id);if(i>=0)S.novels[i]=n;else S.novels.push(n)}
   for(const f of d.folders||[])if(!S.folders.some(x=>x.id===f.id))S.folders.push(f);saveFolders();
   if(d.settings){Object.assign(S.set,d.settings);saveSet();applyReader()}
-  toast('Imported '+d.novels.length+' novel'+(d.novels.length===1?'':'s'));renderLibrary()}catch(e){toast('Import failed: '+e.message,5000)}}
+  scheduleSync(1000);toast('Imported '+d.novels.length+' novel'+(d.novels.length===1?'':'s'));renderLibrary()}catch(e){toast('Import failed: '+e.message,5000)}}
+
+/* ---------- GitHub sync ---------- */
+const SYNC={cfg:lsGet('inkwell-sync',null),state:'idle',at:lsGet('inkwell-sync-at',0),err:''};
+const utf8=s=>new TextEncoder().encode(s);
+const unutf8=b=>new TextDecoder().decode(b);
+function b64enc(u){let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+function b64dec(b){const s=atob(String(b||'').replace(/\s/g,''));const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u}
+const canGz=typeof CompressionStream!=='undefined'&&typeof DecompressionStream!=='undefined';
+async function gz(u){return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())}
+async function gunzip(u){return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())}
+async function gh(method,path,body,cfg=SYNC.cfg){
+ const r=await fetch('https://api.github.com'+path,{method,cache:'no-store',headers:Object.assign({Authorization:'Bearer '+cfg.token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});
+ if(r.status===404&&method==='GET')return null;
+ if(!r.ok){let m='';try{m=(await r.json()).message||''}catch(e){}
+  const e=new Error(r.status===401?'GitHub rejected the token (it may be mistyped or expired).':(r.status===403||r.status===404)?"The token can't write to that repository. Check the repository name and the token's Contents permission.":'GitHub error '+r.status+(m?': '+m:''));e.status=r.status;throw e}
+ return r.status===204?{}:r.json()}
+const repoPath=p=>`/repos/${SYNC.cfg.repo}/contents/${p.split('/').map(encodeURIComponent).join('/')}`;
+async function ghRead(p){const j=await gh('GET',repoPath(p));if(!j)return null;
+ let b64=j.content;if(!b64&&j.size>0)b64=(await gh('GET',`/repos/${SYNC.cfg.repo}/git/blobs/${j.sha}`)).content;
+ return{sha:j.sha,bytes:b64dec(b64)}}
+async function ghWrite(p,bytes,sha,msg){const j=await gh('PUT',repoPath(p),Object.assign({message:msg,content:b64enc(bytes)},sha?{sha}:{}));return j.content.sha}
+async function ghDelete(p,sha){return gh('DELETE',repoPath(p),{message:'Remove '+p,sha})}
+function addTomb(id){const t=lsGet('inkwell-tomb',{});t[id]=Date.now();lsSet('inkwell-tomb',t);scheduleSync(2000)}
+function touch(n){n.updatedAt=Date.now();scheduleSync(3000)}
+function bookTouch(n){n.bookRev=Date.now();touch(n)}
+let syncTimer=0,syncP=null,syncAgain=false;
+function scheduleSync(ms){if(!SYNC.cfg)return;clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,ms)}
+function syncNow(){if(!SYNC.cfg)return Promise.resolve();clearTimeout(syncTimer);
+ if(syncP){syncAgain=true;return syncP}
+ SYNC.state='syncing';paintSync();
+ syncP=(async()=>{do{syncAgain=false;await syncOnce()}while(syncAgain)})()
+  .then(()=>{SYNC.state='ok';SYNC.err='';SYNC.at=Date.now();lsSet('inkwell-sync-at',SYNC.at)},e=>{SYNC.state='error';SYNC.err=e.message||String(e)})
+  .finally(()=>{syncP=null;paintSync()});
+ return syncP}
+async function syncOnce(){for(let a=0;;a++){try{return await syncPass()}catch(e){if((e.status===409||e.status===422)&&a<2)continue;throw e}}}
+const IDX_KEYS=['id','title','author','source','folder','addedAt','updatedAt','lastReadAt','progress','lastChTitle','chapterCount','bookRev','bookSha','bookPath'];
+const upd=n=>n.updatedAt||n.addedAt||0;
+function idxEntry(n){const o={};for(const k of IDX_KEYS)if(n[k]!==undefined)o[k]=n[k];o.updatedAt=upd(n);return o}
+async function uploadBook(n,prev){
+ const chapters=await DB.getChapters(n.id);let bytes=utf8(JSON.stringify({v:1,cover:n.cover||null,chapters}));
+ const path=`books/${n.id}.json${canGz?'.gz':''}`;if(canGz)bytes=await gz(bytes);
+ let sha=prev&&prev.bookPath===path?prev.bookSha:(n.bookPath===path?n.bookSha:null);const msg='Book: '+n.title;
+ try{sha=await ghWrite(path,bytes,sha,msg)}catch(e){if(e.status!==409&&e.status!==422)throw e;const cur=await gh('GET',repoPath(path));sha=await ghWrite(path,bytes,cur&&cur.sha,msg)}
+ if(prev&&prev.bookPath&&prev.bookPath!==path&&prev.bookSha)ghDelete(prev.bookPath,prev.bookSha).catch(()=>{});
+ return{sha,path}}
+async function downloadBook(r){const j=await gh('GET',`/repos/${SYNC.cfg.repo}/git/blobs/${r.bookSha}`);if(!j)throw new Error('A book file is missing from the sync repository.');
+ let bytes=b64dec(j.content);if(/\.gz$/.test(r.bookPath||'')){if(!canGz)throw new Error('This browser is too old to open synced books.');bytes=await gunzip(bytes)}
+ return JSON.parse(unutf8(bytes))}
+async function syncPass(){
+ const idx=await ghRead('index.json');const remoteText=idx?unutf8(idx.bytes):'';
+ const R=remoteText?JSON.parse(remoteText):{};const RN=R.novels||{};
+ const tomb=Object.assign({},R.tomb||{});for(const[k,t]of Object.entries(lsGet('inkwell-tomb',{})))tomb[k]=Math.max(tomb[k]||0,t);
+ const cutoff=Date.now()-180*864e5;for(const k in tomb)if(tomb[k]<cutoff)delete tomb[k];
+ lsSet('inkwell-tomb',tomb);
+ const fm={};for(const f of[...(R.folders||[]),...S.folders]){const o=fm[f.id];if(!o||(f.updatedAt||0)>(o.updatedAt||0))fm[f.id]={id:f.id,name:f.name,updatedAt:f.updatedAt||0}}
+ for(const id in fm)if(tomb[id]&&tomb[id]>=fm[id].updatedAt)delete fm[id];
+ const folders=Object.values(fm).sort((a,b)=>a.id<b.id?-1:1);
+ let changed=JSON.stringify(folders)!==JSON.stringify(S.folders);
+ S.folders=folders;saveFolders();
+ if(S.folder.startsWith('f_')&&!folders.some(f=>f.id===S.folder)){S.folder='reading';lsSet('inkwell-folder','reading')}
+ const out={};const ids=[...new Set([...S.novels.map(n=>n.id),...Object.keys(RN)])].sort();
+ for(const id of ids){
+  const l=S.novels.find(n=>n.id===id),r=RN[id];
+  if(l&&!l.bookRev)l.bookRev=l.addedAt||1;
+  if(tomb[id]&&tomb[id]>=Math.max(l?upd(l):0,r?upd(r):0)){
+   if(l){await DB.del(id);S.novels=S.novels.filter(x=>x!==l);changed=true}
+   if(r&&r.bookSha)await ghDelete(r.bookPath,r.bookSha).catch(()=>{});
+   continue}
+  const before=l?JSON.stringify(idxEntry(l))+'|'+(l.cover||'').length:'';
+  const n=l||{id,cover:null};
+  if(r&&l){
+   const ms=upd(l)>=upd(r)?l:r;for(const k of['title','author','source','folder','addedAt'])if(ms[k]!==undefined)n[k]=ms[k];n.updatedAt=upd(ms);
+   const ps=(l.lastReadAt||0)>=(r.lastReadAt||0)?l:r;n.lastReadAt=ps.lastReadAt||0;n.progress=ps.progress||{ch:0,frac:0};n.lastChTitle=ps.lastChTitle||'';
+  }else if(r)Object.assign(n,r);
+  if(l&&(!r||(l.bookRev||0)>(r.bookRev||0))){const res=await uploadBook(l,r);n.bookSha=res.sha;n.bookPath=res.path}
+  else if(r&&(!l||(r.bookRev||0)>(l.bookRev||0))){const bk=await downloadBook(r);await DB.putChapters(id,bk.chapters);
+   n.cover=bk.cover||null;n.chapterCount=bk.chapters.length;n.bookRev=r.bookRev;n.bookSha=r.bookSha;n.bookPath=r.bookPath;if(S.cur&&S.cur.id===id)S.chapters=bk.chapters}
+  else if(r){n.bookSha=r.bookSha;n.bookPath=r.bookPath}
+  if(n.progress&&n.chapterCount)n.progress.ch=clamp(n.progress.ch||0,0,n.chapterCount-1);
+  if(!l)S.novels.push(n);
+  if(JSON.stringify(idxEntry(n))+'|'+(n.cover||'').length!==before){await DB.putNovel(n);changed=true}
+  out[id]=idxEntry(n)}
+ const text=JSON.stringify({v:1,novels:out,folders,tomb});
+ if(text!==remoteText)await ghWrite('index.json',utf8(text),idx&&idx.sha,'Sync library');
+ if(changed&&!$('.mbg')){if(S.view==='library')renderLibrary();else if(S.view==='novel')(S.cur&&novelById(S.cur.id))?renderNovel():renderLibrary()}
+}
+function syncLabel(){if(!SYNC.cfg)return'Set up sync';if(SYNC.state==='syncing')return'Syncing…';if(SYNC.state==='error')return'Sync problem';return SYNC.at?'Synced '+ago(SYNC.at):'Sync now'}
+function paintSync(){$$('.syncbtn').forEach(b=>{b.innerHTML=(SYNC.state==='syncing'?'<span class="spin"></span>':I.sync)+' '+esc(syncLabel());b.classList.toggle('err',SYNC.state==='error')})}
+const syncToast=()=>toast(SYNC.state==='error'?'Sync failed: '+SYNC.err:'Library synced',SYNC.state==='error'?6000:2600);
+function syncDlg(){
+ if(!SYNC.cfg)return setupSync();
+ const m=modal(`<h2>Sync</h2><div class="small muted" style="line-height:1.5">Your library syncs through the private GitHub repository <b>${esc(SYNC.cfg.repo)}</b>.${SYNC.at?' Last synced '+ago(SYNC.at)+'.':''} Display settings stay separate on each device.</div>${SYNC.state==='error'?`<div class="err small" style="margin-top:10px">${esc(SYNC.err)}</div>`:''}
+ <div class="mact"><button class="btn ghost" data-x="off" style="margin-right:auto">Turn off on this device</button><button class="btn" data-x="0">Close</button><button class="btn primary" data-x="go">Sync now</button></div>`);
+ $('[data-x="0"]',m).onclick=()=>m.close();
+ $('[data-x="go"]',m).onclick=()=>{m.remove();syncNow().then(syncToast)};
+ $('[data-x="off"]',m).onclick=async()=>{m.remove();if(!await confirmDlg('Stop syncing on this device? Your books stay here and on GitHub. This device just forgets the token.','Turn off',true))return;
+  SYNC.cfg=null;SYNC.state='idle';try{localStorage.removeItem('inkwell-sync')}catch(e){}paintSync()}}
+function setupSync(){
+ const m=modal(`<h2>Set up sync</h2><p class="small muted" style="margin-top:0;line-height:1.5">Keeps your books and reading progress the same on every device, through a <b>private</b> GitHub repository. Do this once on each device, with the same repository and token.</p>
+ <label class="lab">Repository</label><input class="txt" id="sy-r" placeholder="owner/inkwell-library" autocapitalize="off" autocorrect="off" spellcheck="false">
+ <label class="lab">Access token</label><input class="txt" id="sy-t" type="password" placeholder="github_pat_…" autocapitalize="off" autocorrect="off" spellcheck="false">
+ <div class="small muted" style="margin-top:6px">A fine-grained token with <b>Contents: Read and write</b> on that one repository. It's saved only on this device.</div>
+ <div id="sy-msg" class="small" style="margin-top:10px"></div>
+ <div class="mact"><button class="btn" data-x="0">Cancel</button><button class="btn primary" data-x="1">Connect</button></div>`);
+ $('[data-x="0"]',m).onclick=()=>m.close();
+ $('[data-x="1"]',m).onclick=async()=>{const msg=$('#sy-msg',m);
+  const repo=$('#sy-r',m).value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/+$/,'');const token=$('#sy-t',m).value.trim();
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo)){msg.className='small err';msg.textContent='Enter the repository as owner/name.';return}
+  if(!token){msg.className='small err';msg.textContent='Paste your access token.';return}
+  msg.className='small';msg.innerHTML='<span class="spin"></span> Checking…';
+  try{const cfg={repo,token};const j=await gh('GET','/repos/'+repo,null,cfg);
+   if(!j)throw new Error("Repository not found, or the token can't see it.");
+   if(!j.private)throw new Error('That repository is public, so anyone could read your books. Use a private repository.');
+   if(j.permissions&&!j.permissions.push)throw new Error('The token can read but not write. Give it Contents: Read and write.');
+   SYNC.cfg=cfg;lsSet('inkwell-sync',cfg);m.remove();toast('Connected. Syncing…');await syncNow();syncToast()}
+  catch(e){msg.className='small err';msg.textContent=e.message||String(e)}}}
 
 /* ---------- library view ---------- */
 function libList(){
@@ -557,12 +675,12 @@ function renderLibrary(){
  }
  $('#app').innerHTML=`<div class="wrap"><div class="brand"><div class="logo">${I.book}</div><b>Inkwell Reader</b><span class="spacer"></span><button class="btn primary" data-act="add">${I.plus} Add</button></div>
  <div class="card"><div class="tabs"><button class="${S.tab==='library'?'on':''}" data-act="ltab" data-v="library">Library</button><button class="${S.tab==='history'?'on':''}" data-act="ltab" data-v="history">History</button></div>${body}</div>
- <div class="row wrapf" style="justify-content:center"><button class="btn ghost small" data-act="backup">${I.upload} Export library</button><label class="btn ghost small">${I.plusbox} Import backup<input type="file" id="restoreIn" accept=".json,application/json" hidden></label></div>
+ <div class="row wrapf" style="justify-content:center"><button class="btn ghost small syncbtn" data-act="sync"></button><button class="btn ghost small" data-act="backup">${I.upload} Export library</button><label class="btn ghost small">${I.plusbox} Import backup<input type="file" id="restoreIn" accept=".json,application/json" hidden></label></div>
  ${DB.ok?'':'<div class="card small err">Browser storage is unavailable here, so your library will be lost when you close this page.</div>'}</div>`;
  const q=$('#lq');if(q){q.oninput=()=>{S.q=q.value;const p=q.selectionStart;renderLibrary();const n=$('#lq');n.focus();n.setSelectionRange(p,p)}}
  const so=$('#lsort');if(so)so.onchange=()=>{S.sort=so.value;renderLibrary()};
  const ri=$('#restoreIn');if(ri)ri.onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)restoreLib(f)};
- removeDrawer();
+ paintSync();removeDrawer();
 }
 
 /* ---------- novel page ---------- */
@@ -595,7 +713,7 @@ function editDetails(){const n=S.cur;let cover=n.cover;
  const show=()=>$('#e-cv',m).innerHTML=cover?`<img src="${cover}">`:`<div class="gen" style="--h:${hue(n.title)}"><span>${esc(n.title)}</span></div>`;
  $('#e-cf',m).onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=async()=>{cover=await shrinkImage(r.result);show()};r.readAsDataURL(f)};
  $('#e-cr',m).onclick=()=>{cover=null;show()};$('[data-x="0"]',m).onclick=()=>m.close();
- $('[data-x="1"]',m).onclick=async()=>{n.title=$('#e-t',m).value.trim()||n.title;n.author=$('#e-a',m).value.trim();n.cover=cover;await saveNovel(n);m.remove();rerender()}}
+ $('[data-x="1"]',m).onclick=async()=>{n.title=$('#e-t',m).value.trim()||n.title;n.author=$('#e-a',m).value.trim();if(n.cover!==cover)bookTouch(n);else touch(n);n.cover=cover;await saveNovel(n);m.remove();rerender()}}
 function resplitDlg(){const n=S.cur;let mode='auto';
  const m=modal(`<h2>Re-split chapters</h2><p class="muted small" style="margin-top:0">Joins all ${S.chapters.length} chapters back into one text (keeping their headings) and splits it again. Useful when a TXT or PDF came in as one huge chapter or split in the wrong places.</p>
   <div class="seg" id="rs"><button data-s="auto" class="on">Auto-detect</button><button data-s="custom">Custom pattern</button><button data-s="size">By length</button></div>
@@ -610,7 +728,7 @@ function resplitDlg(){const n=S.cur;let mode='auto';
    out.className='small';out.innerHTML=`<b>${result.length}</b> chapters (currently ${S.chapters.length})<ol style="color:var(--muted);max-height:200px;overflow:auto">${result.slice(0,50).map(c=>`<li>${esc(c.t)}</li>`).join('')}${result.length>50?'<li style="list-style:none">…</li>':''}</ol>`;$('[data-x="1"]',m).disabled=false}
   catch(e){out.className='small err';out.textContent=e.message;result=null}};
  $('[data-x="0"]',m).onclick=()=>m.close();$('[data-x="p"]',m).onclick=run;
- $('[data-x="1"]',m).onclick=async()=>{if(!result)return;S.chapters=result;n.chapterCount=result.length;n.progress={ch:Math.min(n.progress.ch,result.length-1),frac:0};await DB.putChapters(n.id,result);await saveNovel(n);m.remove();toast('Re-split into '+result.length+' chapters');renderNovel()}}
+ $('[data-x="1"]',m).onclick=async()=>{if(!result)return;S.chapters=result;n.chapterCount=result.length;n.progress={ch:Math.min(n.progress.ch,result.length-1),frac:0};await DB.putChapters(n.id,result);bookTouch(n);await saveNovel(n);m.remove();toast('Re-split into '+result.length+' chapters');renderNovel()}}
 
 /* ---------- reader ---------- */
 function applyReader(){const st=S.set;document.body.dataset.theme=st.site;
@@ -651,7 +769,7 @@ let saveT=null;
 function saveProgress(){const n=S.cur;if(!n||S.view!=='reader')return;const sec=$(`.chap[data-idx="${S.ch}"]`);let frac=0;
  if(sec){const r=sec.getBoundingClientRect();frac=clamp(-r.top/Math.max(1,r.height),0,1)}
  n.progress={ch:S.ch,frac};n.lastReadAt=Date.now();n.lastChTitle=S.chapters[S.ch]?.t||'';
- clearTimeout(saveT);saveT=setTimeout(()=>saveNovel(n),400)}
+ clearTimeout(saveT);saveT=setTimeout(()=>{saveNovel(n);scheduleSync(30000)},400)}
 let scrollRaf=0;
 window.addEventListener('scroll',()=>{if(S.view!=='reader'||scrollRaf)return;scrollRaf=requestAnimationFrame(()=>{scrollRaf=0;
  if(S.set.mode==='infinite'){const secs=$$('.chap');let cur=S.ch;for(const s of secs){if(s.getBoundingClientRect().top<=140)cur=+s.dataset.idx}
@@ -679,6 +797,7 @@ function renderDrawer(){const d=$('#drawer');if(!d)return;d.classList.toggle('op
   h=`<label class="lab">Website theme</label>${segBtns('site',[['light','Light'],['dark','Dark']])}
   <label class="lab">Reader theme</label><div class="swatches">${THEMES[st.site].map((t,i)=>`<button data-act="set" data-k="${k}" data-v="${i}" class="${st[k]===i?'on':''}" style="background:${t[0]};color:${t[1]}">"Aa"</button>`).join('')}</div>
   <label class="lab">Reader type</label>${segBtns('mode',[['single','Single Page'],['infinite','Infinite']])}
+  <label class="lab">Sync</label><button class="btn ghost small syncbtn" data-act="sync"></button>
   <label class="lab">Storage</label><div class="small muted">${DB.ok?'Your library and progress are saved in this browser only. Clearing site data for this page deletes them.':'Browser storage is unavailable, so nothing will be kept after you close the page.'}</div>
   <label class="lab">Shortcuts</label><div class="small muted">← / → previous / next chapter · C contents · M menu · tap the text to show or hide this menu</div>`}
  else h=`<label class="lab">Jump to chapter</label><div class="row"><input class="txt" id="jump" type="number" min="1" max="${S.chapters.length}" placeholder="1 – ${S.chapters.length}"><button class="btn primary" data-act="jump">Go</button></div>
@@ -686,7 +805,7 @@ function renderDrawer(){const d=$('#drawer');if(!d)return;d.classList.toggle('op
   <button class="tile" data-act="addto">${I.plus} Add chapters</button><button class="tile" data-act="novel">${I.book} Novel page</button></div>`;
  $('#dpanel').innerHTML=h;
  $('#dtabs').innerHTML=[['read','Read',I.open],['display','Display',I.type],['settings','Settings',I.gear],['more','More',I.list]].map(([v,l,ic])=>`<button data-act="dtab" data-v="${v}" class="${S.dtab===v?'on':''}">${ic}<span>${l}</span></button>`).join('');
- updatePos();const j=$('#jump');if(j)j.onkeydown=e=>{if(e.key==='Enter')doAct('jump')}}
+ updatePos();paintSync();const j=$('#jump');if(j)j.onkeydown=e=>{if(e.key==='Enter')doAct('jump')}}
 function contentsDlg(){const m=modal(`<h2>Contents</h2><input class="txt" id="cq2" placeholder="Search chapters or type a number"><div class="clist" id="cl2" style="margin-top:10px"></div>`,{wide:true});
  const draw=q=>{q=(q||'').toLowerCase();$('#cl2',m).innerHTML=S.chapters.map((c,i)=>(!q||c.t.toLowerCase().includes(q)||String(i+1)===q)?`<div class="crow ${i===S.ch?'cur':''}" data-i="${i}"><span class="cn">${i+1}</span><span class="ct ${i<S.ch?'read':''}">${esc(c.t)}</span></div>`:'').join('')};
  draw('');$('#cq2',m).oninput=e=>draw(e.target.value);$('#cl2',m).onclick=e=>{const r=e.target.closest('[data-i]');if(!r)return;m.remove();S.drawer=false;renderDrawer();goto(+r.dataset.i)};
@@ -695,9 +814,9 @@ function editChapterDlg(){const i=S.ch,c=S.chapters[i];
  const m=modal(`<h2>Edit chapter ${i+1}</h2><label class="lab" style="margin-top:0">Title</label><input class="txt" id="ec-t" value="${esc(c.t)}"><label class="lab">Text</label><textarea class="txt" id="ec-x" style="min-height:45vh">${esc(c.x)}</textarea>
   <div class="mact"><button class="btn danger" data-x="del" style="margin-right:auto">Delete chapter</button><button class="btn" data-x="0">Cancel</button><button class="btn primary" data-x="1">Save</button></div>`,{wide:true});
  $('[data-x="0"]',m).onclick=()=>m.close();
- $('[data-x="1"]',m).onclick=async()=>{c.t=$('#ec-t',m).value.trim()||c.t;c.x=cleanParas($('#ec-x',m).value);await DB.putChapters(S.cur.id,S.chapters);m.remove();goto(i)};
+ $('[data-x="1"]',m).onclick=async()=>{c.t=$('#ec-t',m).value.trim()||c.t;c.x=cleanParas($('#ec-x',m).value);await DB.putChapters(S.cur.id,S.chapters);bookTouch(S.cur);await saveNovel(S.cur);m.remove();goto(i)};
  $('[data-x="del"]',m).onclick=async()=>{if(S.chapters.length<2){toast("Can't delete the only chapter.");return}m.remove();if(!await confirmDlg(`Delete chapter ${i+1} “${c.t}”?`,'Delete',true))return;
-  S.chapters.splice(i,1);S.cur.chapterCount=S.chapters.length;await DB.putChapters(S.cur.id,S.chapters);await saveNovel(S.cur);renderReaderShell();goto(Math.min(i,S.chapters.length-1))}}
+  S.chapters.splice(i,1);S.cur.chapterCount=S.chapters.length;await DB.putChapters(S.cur.id,S.chapters);bookTouch(S.cur);await saveNovel(S.cur);renderReaderShell();goto(Math.min(i,S.chapters.length-1))}}
 
 /* ---------- actions ---------- */
 function rerender(){if(S.view==='library')renderLibrary();else if(S.view==='novel')renderNovel();else{renderDrawer();const t=$('.titlebar');if(t)t.textContent=S.cur.title}}
@@ -705,16 +824,17 @@ async function doAct(act,el){const id=el?.dataset.id,v=el?.dataset.v;
  switch(act){
   case'add':return openAdd();
   case'backup':return backupLib();
+  case'sync':return syncDlg();
   case'addto':S.drawer=false;renderDrawer();return openAdd(S.cur.id);
   case'ltab':S.tab=v;return renderLibrary();
   case'lfolder':S.folder=v;lsSet('inkwell-folder',v);return renderLibrary();
   case'filters':S.filters=!S.filters;if(!S.filters)S.q='';return renderLibrary();
-  case'newfolder':{const name=await promptDlg('New folder name');if(!name)return;const f={id:'f_'+uid(),name};S.folders.push(f);saveFolders();S.folder=f.id;return renderLibrary()}
-  case'renfolder':{const f=S.folders.find(x=>x.id===S.folder);const name=await promptDlg('Rename folder',f.name);if(!name)return;f.name=name;saveFolders();return renderLibrary()}
+  case'newfolder':{const name=await promptDlg('New folder name');if(!name)return;const f={id:'f_'+uid(),name,updatedAt:Date.now()};S.folders.push(f);saveFolders();scheduleSync(3000);S.folder=f.id;return renderLibrary()}
+  case'renfolder':{const f=S.folders.find(x=>x.id===S.folder);const name=await promptDlg('Rename folder',f.name);if(!name)return;f.name=name;f.updatedAt=Date.now();saveFolders();scheduleSync(3000);return renderLibrary()}
   case'delfolder':{const f=S.folders.find(x=>x.id===S.folder);if(!await confirmDlg(`Delete folder “${f.name}”? Its novels move to Reading.`,'Delete folder',true))return;
-   for(const n of S.novels.filter(n=>n.folder===f.id)){n.folder='reading';await saveNovel(n)}S.folders=S.folders.filter(x=>x!==f);saveFolders();S.folder='reading';return renderLibrary()}
+   for(const n of S.novels.filter(n=>n.folder===f.id)){n.folder='reading';touch(n);await saveNovel(n)}S.folders=S.folders.filter(x=>x!==f);saveFolders();addTomb(f.id);S.folder='reading';return renderLibrary()}
   case'emptytrash':{const l=S.novels.filter(n=>n.folder==='trash');if(!await confirmDlg(`Permanently delete ${l.length} novel${l.length>1?'s':''}? This can't be undone.`,'Delete forever',true))return;
-   for(const n of l)await DB.del(n.id);S.novels=S.novels.filter(n=>n.folder!=='trash');return renderLibrary()}
+   for(const n of l){await DB.del(n.id);addTomb(n.id)}S.novels=S.novels.filter(n=>n.folder!=='trash');return renderLibrary()}
   case'open':return openNovel(id);
   case'continue':return openReader(id);
   case'readch':return openReader(S.cur.id,+el.dataset.i,0);
@@ -723,9 +843,9 @@ async function doAct(act,el){const id=el?.dataset.id,v=el?.dataset.v;
   case'novel':removeDrawer();S.view='novel';renderNovel();return window.scrollTo(0,0);
   case'details':return editDetails();
   case'resplit':return resplitDlg();
-  case'totrash':S.cur.folder='trash';await saveNovel(S.cur);toast('Moved to Trash');return renderNovel();
-  case'restore':S.cur.folder='reading';await saveNovel(S.cur);return renderNovel();
-  case'purge':if(!await confirmDlg(`Permanently delete “${S.cur.title}”? This can't be undone.`,'Delete forever',true))return;await DB.del(S.cur.id);S.novels=S.novels.filter(n=>n!==S.cur);S.cur=null;return renderLibrary();
+  case'totrash':S.cur.folder='trash';touch(S.cur);await saveNovel(S.cur);toast('Moved to Trash');return renderNovel();
+  case'restore':S.cur.folder='reading';touch(S.cur);await saveNovel(S.cur);return renderNovel();
+  case'purge':if(!await confirmDlg(`Permanently delete “${S.cur.title}”? This can't be undone.`,'Delete forever',true))return;await DB.del(S.cur.id);addTomb(S.cur.id);S.novels=S.novels.filter(n=>n!==S.cur);S.cur=null;return renderLibrary();
   case'prev':if(S.ch>0)goto(S.ch-1);return;
   case'next':if(S.ch<S.chapters.length-1)goto(S.ch+1);return;
   case'mode':case'set':{const k=act==='mode'?'mode':el.dataset.k;let val=el.dataset.v;if(/^rt/.test(k))val=+val;const old=S.set[k];S.set[k]=val;saveSet();applyReader();renderDrawer();
@@ -749,12 +869,13 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=$$('.mbg').
 window.addEventListener('dragover',e=>{if(!$('.mbg'))e.preventDefault()});
 window.addEventListener('drop',e=>{if($('.mbg')||!e.dataTransfer?.files?.length)return;e.preventDefault();const files=[...e.dataTransfer.files];openAdd();const m=$$('.mbg').pop();$('#atabs [data-t=file]',m).click();const inp=$('#a-files',m);try{const dt=new DataTransfer();files.forEach(f=>dt.items.add(f));inp.files=dt.files;inp.dispatchEvent(new Event('change'))}catch(_){}});
 const flush=()=>{if(S.cur&&S.view==='reader'){clearTimeout(saveT);DB.putNovel(S.cur).catch(()=>{})}};
-window.addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush()});
+window.addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){flush();if(SYNC.cfg)syncNow()}else if(SYNC.cfg&&Date.now()-SYNC.at>15000)syncNow()});
+window.addEventListener('online',()=>{if(SYNC.cfg)syncNow()});
 
 /* ---------- boot ---------- */
 (async()=>{applyReader();await DB.open();try{S.novels=await DB.allNovels()}catch(e){S.novels=[]}
  if(S.folder!=='all'&&S.folder!=='trash'&&!BUILTIN.some(b=>b.id===S.folder)&&!S.folders.some(f=>f.id===S.folder))S.folder='reading';
- renderLibrary()})();
+ renderLibrary();if(SYNC.cfg)syncNow()})();
 if('serviceWorker' in navigator&&location.protocol==='https:')window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>
 </body>

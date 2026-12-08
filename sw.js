@@ -1,5 +1,5 @@
 // Inkwell Reader service worker: lets the app open offline after the first visit.
-const VERSION = 'inkwell-v1';
+const VERSION = 'inkwell-v2';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -34,6 +34,8 @@ self.addEventListener('fetch', e => {
   }
 
   // Fonts and helper libraries (Google Fonts, cdnjs, jsDelivr): cache first.
+  // Anything else (like the GitHub sync API) always goes straight to the network.
+  if (!/^(fonts\.googleapis\.com|fonts\.gstatic\.com|cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net)$/.test(url.host)) return;
   e.respondWith(
     caches.match(req).then(hit => hit || fetch(req).then(res => {
       if (res && (res.ok || res.type === 'opaque')) {
